@@ -353,6 +353,7 @@ int main(void) {
                 loaded = 1;
                 touch(GUARD);
                 logf_("cycle %u: frame generation loaded\n", cycle);
+                notify("Frame generation: module loaded.\nCompiling the shaders...");
             }
             if (loaded && !healthy) {
                 const long g = run_generated();
@@ -360,6 +361,7 @@ int main(void) {
                     healthy = 1;
                     (void)unlink(GUARD);
                     logf_("cycle %u: frame generation running (%ld generated frames)\n", cycle, g);
+                    notify("Frame generation ON.");
                 }
             }
             nap(2);

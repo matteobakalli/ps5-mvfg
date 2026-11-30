@@ -131,6 +131,20 @@ static const uint8_t gp_n8_0[] = {0x01};
 static const struct gp_line gp_l8[] = {
     {0x069743b2, 1, gp_o8_0, gp_n8_0},
 };
+/* "1080p Output" (ViralDoom, gta-vi-ps5-patches): the output buffer's width / height read from the settings object
+ * ([rbx+0xe10] / [rbx+0xe14]) become 1920 / 1080. Original bytes read from 01.002.001 at launch (out1080probe). Only
+ * with an OUT1080=1 build: the 4K builds' display buffers would not match. */
+static const uint8_t gp_o9_0[] = {0x8b, 0x83, 0x10, 0x0e, 0x00, 0x00};
+static const uint8_t gp_n9_0[] = {0xb8, 0x80, 0x07, 0x00, 0x00, 0x90};
+static const uint8_t gp_o9_1[] = {0x8b, 0x83, 0x14, 0x0e, 0x00, 0x00};
+static const uint8_t gp_n9_1[] = {0xb8, 0x38, 0x04, 0x00, 0x00, 0x90};
+static const uint8_t gp_o9_2[] = {0x8b, 0x8b, 0x14, 0x0e, 0x00, 0x00};
+static const uint8_t gp_n9_2[] = {0xb9, 0x38, 0x04, 0x00, 0x00, 0x90};
+static const struct gp_line gp_l9[] = {
+    {0x04373db4, 6, gp_o9_0, gp_n9_0},
+    {0x04373dc9, 6, gp_o9_1, gp_n9_1},
+    {0x04373dd7, 6, gp_o9_2, gp_n9_2},
+};
 static const struct gp_patch GP_PATCHES[] = {
     {"fps-unlock", "60 FPS", 3, gp_l0},
     {"fps-full", "Full refresh (60 Hz: 60 cap, 120 Hz: uncapped)", 6, gp_l1},
@@ -141,5 +155,6 @@ static const struct gp_patch GP_PATCHES[] = {
     {"fps-40", "Locked 40 FPS (120 Hz)", 6, gp_l6},
     {"skipintro", "Skip intro logos", 2, gp_l7},
     {"closefix", "Close game fix", 1, gp_l8},
+    {"out1080", "1080p Output (OUT1080 builds only)", 3, gp_l9},
 };
-#define GP_COUNT 9
+#define GP_COUNT 10

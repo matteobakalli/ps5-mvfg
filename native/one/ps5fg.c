@@ -370,7 +370,10 @@ static int wait_for_world(pid_t pid, uintptr_t base) {
     if (!world)
         out("no world after %d min: stopping, nothing loaded (slot restored)\n", WORLD_MAX_S / 60);
     else
+    {
         out("in the world (upscaler calls %lu); slot restored -> loading frame generation\n", (unsigned long)calls);
+        notify("Frame generation: in the game world.\nLoading Lossless Scaling (about 1 minute, 30 fps until then)...");
+    }
     return world;
 }
 
@@ -497,9 +500,11 @@ int main(void) {
         out("the extra display buffers are not registered (pid %d, expanded %lu): frame generation cannot show its "
             "frames. Close the game and send this again.\nps5-fg: done\n",
             (int)pid, (unsigned long)(base ? rs.expanded : 0));
+        notify("Frame generation: the console refused its display buffers.\nThe game runs without it (see /data/ps5-fg-loader.txt).");
         return 1;
     }
     out("launch hooked: pid %d, %lu display buffers\n", (int)pid, (unsigned long)rs.final_count);
+    notify("Frame generation: game hooked.\nWaiting for the game world...");
     watch_registrations(pid, base, "at launch"); /* item 62: the first one, as a baseline */
     if (!wait_for_world(pid, base)) {
         out("ps5-fg: done\n");

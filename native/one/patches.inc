@@ -33,6 +33,12 @@ int one_patch_game(int pid) {
     int want[GP_COUNT], n = 0, fps = 0;
     for (int i = 0; i < GP_COUNT; i++) {
         want[i] = gp_on(GP_PATCHES[i].id);
+#if !defined(ONE_OUT1080) || !ONE_OUT1080
+        if (want[i] && strcmp(GP_PATCHES[i].id, "out1080") == 0) { /* 1080p display buffers: OUT1080 builds only */
+            out("game patches: out1080 switched on, but this is a 4K build - skipped\n");
+            want[i] = 0;
+        }
+#endif
         if (want[i] && gp_is_fps(GP_PATCHES[i].id) && fps++) {
             out("game patches: %s also switched on - only one frame-rate patch at a time, skipped\n", GP_PATCHES[i].id);
             want[i] = 0;
