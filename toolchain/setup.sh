@@ -33,7 +33,9 @@ for lib in libSceAgc libSceAgcDriver; do
   src="$TC/dl/stub-$lib.c"
   obj="$TC/dl/stub-$lib.o"
   sed 's/.*/__attribute__((visibility("default"))) void &(void){}/' "$TC/stubs/$lib.txt" > "$src"
-  "$CLANG_BIN" --target=x86_64-sie-ps5 -fPIC -fvisibility=default -c -o "$obj" "$src"
+  # -fvisibility-nodllstorageclass=default: clang 18 makes PS5 symbols without dllexport hidden, which leaves the stub
+  # library with no exports (the module link then misses every AGC symbol)
+  "$CLANG_BIN" --target=x86_64-sie-ps5 -fPIC -fvisibility=default -fvisibility-nodllstorageclass=default -c -o "$obj" "$src"
   "$LLD_BIN" -m elf_x86_64 --shared -soname="$lib.sprx" --hash-style=both -o "$TC/sdk285/target/lib/$lib.so" "$obj"
   rm -f "$src" "$obj"
 done
