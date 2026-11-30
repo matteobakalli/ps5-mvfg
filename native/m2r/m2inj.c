@@ -34,7 +34,9 @@
 #define VA_CAVE_END 0x8f6c000u
 #define VA_DATA 0xe7c6000u
 #define VA_EBOOT_END 0xe7c8000u
+#ifndef BUF_BYTES /* OUT1080 builds: 1920 * 1152 * 4 (64 KiB tiles of 128 x 128 texels) */
 #define BUF_BYTES 33423360ULL
+#endif
 /* NBUF = how many of OUR buffers we append to the game's 2 (total registered = 2 + NBUF). 4 is the
  * frame loop's need (2 gen/real pairs) and the proven 11.40 value. On 13.00 that total (6) blanks
  * video-out; build -DNBUF=1..3 to bisect the count where the picture survives (diagnostic: the

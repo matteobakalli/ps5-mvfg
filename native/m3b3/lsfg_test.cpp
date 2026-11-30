@@ -20,8 +20,12 @@ extern "C" void ps5vk_ps5_set_pool(void *base, uint64_t bytes);
 #include <ucontext.h>
 
 #define LSFG_FOLDER "/data/ps5-lsfg"
+#ifndef LSFG_W /* OUT1080 builds pass 1920u / 1080u (the game's "1080p Output" patch: 1080p display buffers) */
 #define LSFG_W 3840u
+#endif
+#ifndef LSFG_H
 #define LSFG_H 2160u
+#endif
 #define LSFG_FORMAT VK_FORMAT_R8G8B8A8_UNORM
 
 static int write_marker(const char *s)
@@ -198,7 +202,9 @@ static void *test_worker(void *arg)
 #define GAME_BASE          0x400000ull          /* eboot image base (M0a; stable across launches) */
 #define REG_STRUCT_ADDR    (GAME_BASE + 0xe7c6000) /* m2r reghook's reg_shared (VA_DATA) */
 #define SETFLIP_GOT_ADDR   (GAME_BASE + 0xa3eb6c0) /* sceAgcDcbSetFlip GOT (VADDR 0xa3eb6c0; runtime 0xa7eb6c0 per the payload logs) */
+#ifndef BUF_BYTES_EXPECTED
 #define BUF_BYTES_EXPECTED 33423360ull          /* 3840 * 2176 * 4 (M2a pitch/aligned height) */
+#endif
 
 extern "C" int32_t sceVideoOutSubmitFlip(int32_t handle, int32_t bufferIndex, int32_t flipMode, int64_t flipArg);
 /* rate 0 = every vblank (60 Hz), 1 = every 2nd (30 Hz: the game's own lock, interval 2 - 1) */

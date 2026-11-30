@@ -23,7 +23,7 @@ MAP="/tmp/g6-module.map"
 O=/tmp/g6mod/lsfg; rm -rf "$O"; mkdir -p "$O"
 
 CFLAGS="-std=c++20 -O2 -march=znver2 -msse4.1 -mavx2 -mno-vzeroupper -fno-exceptions -fPIC -fvisibility=hidden \
-  -ffunction-sections -fdata-sections -DORBIS_VULKAN -I$VULKAN_INC -I$LSFG_DIR -I$HERE/vkloader"
+  -ffunction-sections -fdata-sections -DORBIS_VULKAN -I$VULKAN_INC -I$LSFG_DIR -I$HERE/vkloader ${EXTRA_CFLAGS:-}"
 
 echo "=== compile LSFG sources ==="
 for f in lossless_dll lsfg_alpha lsfg_backend lsfg_beta lsfg_chain lsfg_common lsfg_delta lsfg_gamma \

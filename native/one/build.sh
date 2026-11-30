@@ -87,6 +87,7 @@ else
 fi
 # SF_POOL_BYTES: the flip hook's device-memory pool (default 1.25 GiB); 0 = none, the driver maps its own memory
 # (a base PS5 needs 0: it has no room for the pool next to the game - docs/base-ps5-11.40)
+if [ "${OUT1080:-0}" = 1 ]; then DEFS="$DEFS -DBUF_BYTES=8847360ULL"; OUT="${OUT%.elf}-1080.elf"; fi
 if [ -n "${SF_POOL_BYTES:-}" ]; then DEFS="$DEFS -DM3B3C_SF_POOL_BYTES=${SF_POOL_BYTES}ULL"; fi
 # the launch hook blob must be built from the current reghook.c + reg_shared.h (run native/m2r/build.sh after editing)
 want=$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(b"".join(open(p,"rb").read().replace(b"\r",b"") for p in sys.argv[1:])).hexdigest()[:16])' \
