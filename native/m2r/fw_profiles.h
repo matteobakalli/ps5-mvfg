@@ -69,6 +69,11 @@ static const struct fw_profile FW_PROFILES[] = {
      * timeouts or command-build failures. Short session, visual quality unconfirmed: tested stays 0.
      * Base-console builds require SF_POOL_BYTES=0 and the base PS5 GPU-memory game patch. */
     {0x04500000u, "4.50", 0, 0, 4, 12, 0},
+    /* Base PS5 CFI-1216A, 12.02 (raw 0x12020000, 2026-11-30): the 11.40 row's values (fallback 0, always safe),
+     * first run as a binary patch of v0.2 / v0.4 baseps5.elf. 30 -> 60 LSFG on a 60 Hz display: 29.9 real +
+     * 29.8 generated fps, no marker timeouts or build failures. No fwprobe runs yet: tested stays 0. Needs
+     * SF_POOL_BYTES=0 and the GPU memory -1 GiB game patch. */
+    {0x12020000u, "12.02", 0, 0, 4, 12, 0},
 };
 static const struct fw_profile FW_GENERIC = {0, "unknown", 0, 0, 4, 12, 0};
 
