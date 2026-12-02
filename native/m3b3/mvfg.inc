@@ -53,6 +53,11 @@ static volatile bool g_fg_hud_extra = true;
  * her outline (the game's depth and motion). On by default in SDR; /data/ps5-fg-noguard turns it off (live, for A/B) */
 static volatile bool g_fg_guard_on = true;
 static uint64_t g_fg_guard_blocks = 0;
+/* UI keep (mvfg.comp pass 9, half_ 4 / 5): with LSFG generating, the pixels the game marks as UI in either real frame
+ * become the real frames' cross-fade instead of LSFG's guess (warped text over a moving world). On by default in SDR;
+ * /data/ps5-fg-nouikeep turns it off (live, for A/B). */
+static volatile bool g_fg_uikeep_on = true;
+static uint64_t g_fg_uikeep_blocks = 0;
 /* the hybrid (2026-12-02, mvfg.comp pass 9): with Generator FSR3 and /data/ps5-fg-hybrid (live), LSFG generates first
  * and its UI pixels are kept over FSR3's frame. g_hybrid_noadv: FSR3 takes the frame count LSFG's Record used instead
  * of advancing it again (fsr3_record). SDR only. */
@@ -623,6 +628,17 @@ static void mvfg_poll(void)
         }
     }
     {
+        const bool uikeep = !sw_on("/data/ps5-fg-nouikeep");
+        static bool logged = false;
+        if (uikeep != g_fg_uikeep_on || !logged)
+        {
+            g_fg_uikeep_on = uikeep;
+            logged = true;
+            flog("/data/ps5-worker.txt", "live: UI keep %s\n",
+                 uikeep ? "on (LSFG: the game's UI pixels from the real frames, cross-faded; SDR)" : "off (/data/ps5-fg-nouikeep)");
+        }
+    }
+    {
         const bool hybrid = sw_on("/data/ps5-fg-hybrid");
         static bool logged = false;
         if (hybrid != g_hybrid_on || !logged)
@@ -915,7 +931,21 @@ static void lsfg_guard_record(VkCommandBuffer cmd, uint64_t seq, uint32_t gens, 
     pc.ntimes = gens;
     pc.t0 = gens == 2 ? 1.0f / 3.0f : 0.5f;
     pc.t1 = 2.0f / 3.0f;
-    guard_dispatch(cmd, pc, (uint32_t)((g_backend->Count() - 1) % 3), gens, target, "LSFG");
+    const uint32_t r = (uint32_t)((g_backend->Count() - 1) % 3);
+    guard_dispatch(cmd, pc, r, gens, target, "LSFG");
+    /* UI keep: after the Guard, so the UI always ends on top */
+    if (g_fg_uikeep_on && !g_fg_hdr && gens >= 1 && gens <= 2)
+    {
+        for (uint32_t g = 0; g < gens; g++)
+        {
+            pc.half_ = 4u + g;
+            pc.t = g == 0 ? pc.t0 : pc.t1;
+            fg_dispatch(cmd, 9, g_fg_set_resolve[r][g][target & 1u], pc, FG_OW, FG_OH);
+        }
+        if (++g_fg_uikeep_blocks == 1)
+            flog("/data/ps5-worker.txt", "UI keep: first block recorded (LSFG, frame %u, ring %u, %u generated)\n", pc.seq,
+                 r, gens);
+    }
 }
 
 /* the hybrid's two halves (mvfg.comp pass 9), on the resolve sets of frame count % 3 = r: restore = false saves LSFG's
