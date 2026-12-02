@@ -963,6 +963,26 @@ void main()
     const ivec2 osz = imageSize(outImg);
     if (p.x >= osz.x || p.y >= osz.y)
         return;
+    if (pc.half_ >= 4u)
+    {
+        /* UI keep for LSFG alone (mvfg.inc ui_keep_record, /data/ps5-fg-nouikeep turns it off): LSFG estimates the
+         * motion of the finished picture, so text and HUD over a moving world can be pulled with it (warped letters,
+         * doubled subtitles). Where frame A or B carries the game's UI mark (here or 2 px beside it), the generated pixel
+         * becomes the real frames' cross-fade at this frame's time: still UI is exactly the real one, a fading or blinking
+         * one fades, and the world under it is no longer LSFG's guess. */
+        const ivec2 hi = osz - 1;
+        bool ui = false;
+        for (int j = 0; j < 5 && !ui; ++j)
+        {
+            const ivec2 q = p + (j == 0 ? ivec2(0) : ivec2(j == 1 ? 2 : j == 2 ? -2 : 0, j == 3 ? 2 : j == 4 ? -2 : 0));
+            ui = ui_mark(frameA, q, hi) || ui_mark(frameB, q, hi);
+        }
+        if (!ui)
+            return;
+        const vec3 c = mix(texelFetch(frameA, p, 0).rgb, texelFetch(frameB, p, 0).rgb, clamp(pc.t, 0.0, 1.0));
+        imageStore(outImg, p, vec4(c, imageLoad(outImg, p).a));
+        return;
+    }
     const uint g = pc.half_ & 1u;
     const uint idx = g * uint(osz.x * osz.y) + uint(p.y * osz.x + p.x);
     if (pc.half_ < 2u)
