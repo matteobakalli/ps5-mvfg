@@ -835,7 +835,20 @@ float gdepth(ivec2 q) { return uintBitsToFloat(snap.px[gslot() + uint(clamp(q.y,
 vec2 gmv(ivec2 q) { return unpackHalf2x16(snap.px[gslot() + uint(clamp(q.y, 0, int(RH) - 1)) * RW + uint(clamp(q.x, 0, int(RW) - 1))].x); }
 void main()
 {
-    /* only a fresh slot: frame j's own motion and depth (not a menu's left-over motion, not a camera cut) */
+    /* a camera cut (the game reset its upscaler's history): LSFG blended two different scenes into this generated
+     * frame - show the real frame B instead (as pass 6 does for MOTION). Only the last step, once per pixel. */
+    if (tags.tag[slot_of(pc.seq)] == (pc.seq | CUT))
+    {
+        if (pc.half_ == 3u)
+        {
+            const ivec2 o = ivec2(gl_GlobalInvocationID.xy);
+            const ivec2 osz = imageSize(outImg);
+            if (o.x < osz.x && o.y < osz.y)
+                imageStore(outImg, o, vec4(texelFetch(frameB, o, 0).rgb, imageLoad(outImg, o).a));
+        }
+        return;
+    }
+    /* only a fresh slot: frame j's own motion and depth (not a menu's left-over motion) */
     if (tags.tag[slot_of(pc.seq)] != pc.seq)
         return;
     if (pc.half_ == 0u)
@@ -845,6 +858,10 @@ void main()
         float dref = 0.0; /* reversed depth: larger = nearer. Where she stands: a row of points below the centre */
         for (int j = 0; j < 5; ++j)
             dref = max(dref, gdepth(ivec2(int(float(RW) * (0.44 + 0.03 * float(j))), int(float(RH) * 0.62))));
+        /* half-way to the last block's value: a passer-by or a lamp crossing that row does not flip the mask */
+        const float old = uintBitsToFloat(tags.tag[13]);
+        if (old > 0.0 && dref > 0.0)
+            dref = mix(old, dref, 0.5);
         tags.tag[13] = floatBitsToUint(dref);
         return;
     }
@@ -916,13 +933,63 @@ void main()
     int n = 0;
     for (int j = 0; j < 9; ++j)
     {
-        const ivec2 q = si + ivec2(j % 3 - 1, j / 3 - 1);
+        /* stride 2: a resampled (1080p) target repeats every third texel, so a 1-px 3x3 saw her edge in steps */
+        const ivec2 q = si + ivec2(j % 3 - 1, j / 3 - 1) * 2;
         if (gdepth(q) >= lim && length(gmv(q) - bm) <= tolm)
             n++;
     }
-    float a = smoothstep(3.0, 6.0, float(n));
+    float a = smoothstep(2.0, 5.0, float(n));
     if (a <= 0.0)
+    {
+        /* the ring just outside her outline (opt-in: /data/ps5-fg-guardring -> pc.hud_mask bit 5): LSFG smears the
+         * background there with her motion (the halo). Take the background's own vector from a far point close by and
+         * fetch the background where it really is: from B if it is visible there, else from A. */
+        if ((pc.hud_mask & 32u) == 0u)
+            return;
+        vec2 bgm = vec2(0.0);
+        bool got = false;
+        for (int j = 0; j < 16 && !got; ++j)
+        {
+            const float an = float(j & 7) * 0.7854 + float(j >> 3) * 0.39;
+            const ivec2 q = ri + ivec2(round(vec2(cos(an), sin(an)) * (j < 8 ? 24.0 : 48.0) * (float(RW) / 2304.0)));
+            if (gdepth(q) < lim)
+            {
+                bgm = gmv(q);
+                got = true;
+            }
+        }
+        if (!got)
+            return;
+        const vec2 fszr = vec2(textureSize(frameB, 0));
+        const vec2 sb = r - bgm * (1.0 - pc.t);
+        vec3 bg = vec3(0.0);
+        bool ok = false;
+        const vec2 sob = (sb + 0.5) * S;
+        if (gdepth(ivec2(round(sb))) < lim && all(greaterThanEqual(sob, vec2(1.0))) && all(lessThan(sob, fszr - 1.0)))
+        {
+            bg = textureLod(frameB, sob / fszr, 0.0).rgb;
+            ok = true;
+        }
+        if (!ok)
+        {
+            const uint pslot = slot_of(pc.seq + 2u); /* frame j-1's slot */
+            const vec2 sa = r + bgm * pc.t;
+            const ivec2 ai = clamp(ivec2(round(sa)), ivec2(0), ivec2(int(RW) - 1, int(RH) - 1));
+            const float da = uintBitsToFloat(snap.px[pslot * RN + uint(ai.y) * RW + uint(ai.x)].y);
+            const vec2 soa = (sa + 0.5) * S;
+            if (tags.tag[pslot] == pc.seq - 1u && da < lim && all(greaterThanEqual(soa, vec2(1.0))) &&
+                all(lessThan(soa, fszr - 1.0)))
+            {
+                bg = textureLod(frameA, soa / fszr, 0.0).rgb;
+                ok = true;
+            }
+        }
+        if (!ok)
+            return;
+        const vec4 g0 = imageLoad(outImg, o);
+        imageStore(outImg, o, vec4(mix(g0.rgb, bg, 0.8), g0.a));
         return;
+    }
     /* far background close by (a floor seen from above has none: that is not her) */
     bool far_ = false;
     for (int j = 0; j < 16 && !far_; ++j)

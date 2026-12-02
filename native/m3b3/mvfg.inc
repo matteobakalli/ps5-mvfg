@@ -57,6 +57,9 @@ static uint64_t g_fg_guard_blocks = 0;
  * become the real frames' cross-fade instead of LSFG's guess (warped text over a moving world). On by default in SDR;
  * /data/ps5-fg-nouikeep turns it off (live, for A/B). */
 static volatile bool g_fg_uikeep_on = true;
+/* Guard ring (mvfg.comp pass 8, pc.hud_mask bit 5): the background just outside her outline fetched with its own
+ * vector instead of LSFG's halo. Experimental, off by default; /data/ps5-fg-guardring turns it on (live). */
+static volatile bool g_fg_guardring_on = false;
 static uint64_t g_fg_uikeep_blocks = 0;
 /* the hybrid (2026-12-02, mvfg.comp pass 9): with Generator FSR3 and /data/ps5-fg-hybrid (live), LSFG generates first
  * and its UI pixels are kept over FSR3's frame. g_hybrid_noadv: FSR3 takes the frame count LSFG's Record used instead
@@ -532,6 +535,17 @@ static void mvfg_poll(void)
         }
     }
     {
+        const bool ring = sw_on("/data/ps5-fg-guardring");
+        static bool logged = false;
+        if (ring != g_fg_guardring_on || !logged)
+        {
+            g_fg_guardring_on = ring;
+            logged = true;
+            flog("/data/ps5-worker.txt", "live: Guard ring %s\n",
+                 ring ? "on (/data/ps5-fg-guardring: the background around her with its own vector)" : "off (the default)");
+        }
+    }
+    {
         const bool uikeep = !sw_on("/data/ps5-fg-nouikeep");
         static bool logged = false;
         if (uikeep != g_fg_uikeep_on || !logged)
@@ -676,6 +690,7 @@ static void guard_dispatch(VkCommandBuffer cmd, fg_push pc, uint32_t r, uint32_t
     if (!g_fg_guard_on || g_fg_hdr || gens < 1 || gens > 2)
         return;
     const uint32_t tgt = target & 1u;
+    pc.hud_mask = (pc.hud_mask & ~32u) | (g_fg_guardring_on ? 32u : 0u);
     pc.half_ = 0;
     fg_dispatch(cmd, 8, g_fg_set_resolve[r][0][tgt], pc, 1, 1);
     pc.half_ = 1;
