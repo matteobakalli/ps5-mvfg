@@ -1195,8 +1195,18 @@ void main()
          texelFetch(frameB, clamp(ivec2(so), ivec2(0), osz - 1), 0).a >= 0.784))
         return;
     const vec4 her = textureLod(frameB, so / fsz, 0.0);
+    /* the same point in A (where bm says it was) must look the same: a wrong vector at a vehicle's edge (the road's,
+     * taken for the car's) pasted the roof a few px above itself and the road over its lettering (12.02 captures,
+     * driving). Where they differ, LSFG's pixel stays. */
+    const vec2 soA = (r + bm * pc.t + 0.5) * S;
+    if (any(lessThan(soA, vec2(1.0))) || any(greaterThanEqual(soA, fsz - 1.0)))
+        return;
+    const vec3 dA = abs(her.rgb - textureLod(frameA, soA / fsz, 0.0).rgb);
+    const float w = a * (1.0 - smoothstep(0.06, 0.16, max(dA.r, max(dA.g, dA.b))));
+    if (w <= 0.0)
+        return;
     const vec4 gen = imageLoad(outImg, o);
-    imageStore(outImg, o, vec4(mix(gen.rgb, her.rgb, a), gen.a));
+    imageStore(outImg, o, vec4(mix(gen.rgb, her.rgb, w), gen.a));
 }
 #elif PASS == 9 // ---------------- the hybrid: LSFG's UI pixels kept over FSR3's generated frame ----------------
 /* 2026-12-02 (owner: "build the hybrid"). LSFG works on the finished frames alone, so the game's UI - still or
