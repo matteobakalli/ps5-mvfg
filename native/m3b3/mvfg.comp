@@ -52,8 +52,16 @@ void main()
     const uvec2 o = gl_GlobalInvocationID.xy;
     if (o.x >= RW || o.y >= RH)
         return;
-    const vec2 mv = texelFetch(motion_tex, ivec2(o), 0).xy;
-    const float d = texelFetch(depth_tex, ivec2(o), 0).x;
+    /* The game's targets are 2560x1440 at its stock render scale; a render-resolution patch (e.g. "1080p": 1920x1080)
+     * makes them smaller. The rest of the passes work on a 2560x1440 grid (S = 1.5 to 4K), so sample the real targets
+     * at the matching place and give the motion in 2560x1440 pixels. At 2560x1440 this is the identity. */
+    const ivec2 msz = textureSize(motion_tex, 0), dsz = textureSize(depth_tex, 0);
+    const vec2 grid = vec2(float(RW), float(RH));
+    const ivec2 qm = msz.x > 0 && msz.y > 0 ? min(ivec2((vec2(o) + 0.5) * vec2(msz) / grid), msz - 1) : ivec2(o);
+    const ivec2 qd = dsz.x > 0 && dsz.y > 0 ? min(ivec2((vec2(o) + 0.5) * vec2(dsz) / grid), dsz - 1) : ivec2(o);
+    const vec2 mscale = msz.x > 0 && msz.y > 0 ? grid / vec2(msz) : vec2(1.0);
+    const vec2 mv = texelFetch(motion_tex, qm, 0).xy * mscale;
+    const float d = texelFetch(depth_tex, qd, 0).x;
     const uint slot = slot_of(pc.seq + 1u);
     snap.px[slot * RN + o.y * RW + o.x] = uvec2(packHalf2x16(mv), floatBitsToUint(d));
     if (o.x == 0u && o.y == 0u)
