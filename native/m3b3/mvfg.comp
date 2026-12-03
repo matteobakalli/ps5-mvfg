@@ -85,7 +85,8 @@ const uint CUT = 0x40000000u;
  * 10 FSR3 NaN/Inf, 11 too-long MVs, 12..14 FSR3 frame tags / 13 Guard dref, 15 HUD hold counters); 16.. ours:
  *   16..18 UI mask slot frame tags, 19 PASS 11 size diag, 20 PASS 11 last frame diag, 21 self-check stamp,
  *   24..26 3-slot MV-corruption counters (PASS 0 / fi_mv_prep -> PASS 6 / fi_resolve / CPU telemetry),
- *   32..63 self-check counts (32 invocations), 64..223 self-check brightness sums (5 floats x 32). */
+ *   32..63 self-check counts (32 invocations), 64..223 self-check brightness sums (5 floats x 32),
+ *   228..230 the long-motion cut (PASS 0): the frame's sum, its groups done, frames tagged. */
 #define TAGS 256
 const uint OW = 3840u, OH = 2160u, MW = OW / 32u, MN = MW * OH;
 const uint UIM_TAG = 16u, UIS_STAMP = 21u, MVC_TAG = 224u, UIS_TAG = 32u;
@@ -107,13 +108,14 @@ uint tile_of(ivec2 q)
 layout(set = 0, binding = 0) uniform texture2D motion_tex;
 layout(set = 0, binding = 1) uniform texture2D depth_tex;
 layout(std430, set = 0, binding = 2) writeonly buffer Snap { uvec2 px[]; } snap;
-layout(std430, set = 0, binding = 3) buffer Tags { uint tag[TAGS]; } tags;
+layout(std430, set = 0, binding = 3) coherent buffer Tags { uint tag[TAGS]; } tags;
 /* NaN / Inf in the game's motion target become the game's own no-motion value (-10000, -10000: what it writes for the
  * sky), so they take the same path as main's no-motion pixels (out of the frame: the nearer real frame) and no NaN
  * reaches the dilation or the pyramid; counted in tags.tag[9]. Finite vectors stay as the game wrote them, as on main:
  * the ones longer than the render is wide (the sky's marker among them) are only counted, in tags.tag[11] (shared with
  * FSR3's motion prep: one generator runs at a time). The tag map is in mvfg.inc, next to g_fg_tags. */
 const vec2 NO_MOTION = vec2(-10000.0);
+const uint LONG_SUM = 228u, LONG_DONE = 229u, LONG_CUTS = 230u; /* the long-motion cut's words (CPU-zeroed) */
 shared uint s_bad, s_long;
 bool bad_float(float x) { return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u; } // NaN or Inf
 void main()
@@ -163,6 +165,26 @@ void main()
         atomicAdd(tags.tag[9], s_bad);
     if (gl_LocalInvocationIndex == 0u && s_long != 0u)
         atomicAdd(tags.tag[11], s_long);
+    /* a frame whose motion is mostly too long (2026-12-03, owner: L3+R3's slow-motion aim "ruins the screen" - 12-16 %
+     * of the vectors over 300 frames, against 0.0001 % in play): tagged CUT like a camera cut, so its block shows the
+     * nearer real frame. The frame's sum is made here: each group adds its count, the last group to finish (LONG_DONE)
+     * reads the total, clears both words for the next snapshot and tags the slot. pc.stale bit 3 (/data/ps5-fg-nolongcut)
+     * turns it off. */
+    if (gl_LocalInvocationIndex == 0u && (pc.stale & 8u) == 0u)
+    {
+        if (s_long != 0u)
+            atomicAdd(tags.tag[LONG_SUM], s_long);
+        memoryBarrierBuffer();
+        if (atomicAdd(tags.tag[LONG_DONE], 1u) == gl_NumWorkGroups.x * gl_NumWorkGroups.y - 1u)
+        {
+            memoryBarrierBuffer();
+            const uint n = atomicExchange(tags.tag[LONG_SUM], 0u);
+            atomicExchange(tags.tag[LONG_DONE], 0u);
+            const uint f = pc.seq + 1u;
+            if (n * 64u > pc.rw * pc.rh && atomicCompSwap(tags.tag[slot_of(f)], f, f | CUT) == f)
+                atomicAdd(tags.tag[LONG_CUTS], 1u);
+        }
+    }
 }
 #elif PASS == 1 // ---------------- prep: dilate frame j's motion by nearest depth; clear keys + level 0 ----------------
 layout(std430, set = 0, binding = 0) readonly buffer Snap { uvec2 px[]; } snap;

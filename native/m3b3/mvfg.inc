@@ -185,6 +185,11 @@ static uint32_t g_fg_zero_run = 0;
  * is meaningless). /data/ps5-fg-nocut turns it off. */
 static volatile bool g_fg_cut_on = true;
 static uint64_t g_fg_cuts_seen = 0, g_fg_cut_blocks = 0;
+/* frames whose motion is mostly too long (L3+R3's slow-motion aim, 2026-12-03): mvfg.comp PASS 0 tags them CUT, so the
+ * blocks they end show the nearer real frame. /data/ps5-fg-nolongcut turns it off (pc.stale bit 3). */
+#define FG_TAG_LONG 228 /* 228 the frame's sum, 229 its groups done, 230 frames tagged */
+static volatile bool g_fg_longcut_on = true;
+static uint32_t g_fg_longcut_seen = 0;
 
 static bool g_fg_ready = false;
 static volatile bool g_fg_on = false;
@@ -587,6 +592,7 @@ static void mvfg_init(VkDevice device, VmaAllocator allocator)
         g_fg_tags_cpu[9] = 0; /* NaN / Inf replaced: MOTION, FSR3 */
         g_fg_tags_cpu[10] = 0;
         g_fg_tags_cpu[11] = 0; /* finite but too long, left as they are: MOTION or FSR3 (12..14: FSR3's frame tags) */
+        g_fg_tags_cpu[FG_TAG_LONG + 0] = g_fg_tags_cpu[FG_TAG_LONG + 1] = g_fg_tags_cpu[FG_TAG_LONG + 2] = 0;
         for (int k = FG_TAG_UIMO + 1; k <= FG_TAG_UIMO + 8; k++)
             if (k != FG_TAG_UIMO + 6)
                 ((uint32_t *)tags_mapped)[k] = 0u; /* UI motion's counters */
@@ -1351,6 +1357,13 @@ static void mvfg_poll(void)
         flog("/data/ps5-framegen-logs/ps5-worker.txt", "live: mvfg without new motion (menus) %s\n",
              stale_on ? "shows the nearer real frame" : "warps with the old motion");
     }
+    const bool longcut_on = !sw_on("/data/ps5-fg-nolongcut");
+    if (longcut_on != g_fg_longcut_on)
+    {
+        g_fg_longcut_on = longcut_on;
+        flog("/data/ps5-framegen-logs/ps5-worker.txt", "live: mvfg frames with mostly too-long motion %s\n",
+             longcut_on ? "show the nearer real frame" : "are interpolated like the rest");
+    }
     const bool cut_on = !sw_on("/data/ps5-fg-nocut");
     if (cut_on != g_fg_cut_on)
     {
@@ -1498,6 +1511,13 @@ static void fg_bad_count(int which, const char *who)
     const uint32_t lnow = g_fg_tags_cpu[11], ln = lnow - g_fg_long_seen;
     g_fg_bad_seen[which] = now;
     g_fg_long_seen = lnow;
+    ps5vk_flush_cpu_cache((const void *)&g_fg_tags_cpu[FG_TAG_LONG + 2], 4);
+    const uint32_t cnow = g_fg_tags_cpu[FG_TAG_LONG + 2], cn = cnow - g_fg_longcut_seen;
+    g_fg_longcut_seen = cnow;
+    if (which == 0 && cn != 0)
+        flog("/data/ps5-framegen-logs/ps5-worker.txt",
+             "mvfg: %u of the last 300 frames had mostly too-long motion -> the nearer real frame (%s)\n", cn,
+             g_fg_longcut_on ? "long-motion cut on" : "off");
     if (n == 0 && ln == 0 && g_fg_bad_said[which])
         return;
     g_fg_bad_said[which] = true;
@@ -1776,12 +1796,14 @@ static bool es_record(VkCommandBuffer cmd, uint64_t frame)
     ps5vk_ps5_set_raw_view(g_mv_views[1], words[1]);
     fg_push pc = {};
     pc.seq = (uint32_t)(frame - 1u);
+    pc.stale = g_fg_longcut_on ? 0u : 8u; /* bit 3: the long-motion cut off */
     const uint32_t sl = (uint32_t)(frame % 3u);
     g_fg_slot_w[sl] = w;
     g_fg_slot_h[sl] = h;
     g_fg_slot_seq[sl] = frame;
     fg_set_size(pc, w, h);
     fg_dispatch(cmd, 0, g_fg_set_snap, pc, w, h);
+    fg_bad_count(0, "mvfg");
     return true;
 }
 
@@ -1834,7 +1856,7 @@ static bool mvfg_record(VkCommandBuffer cmd, uint64_t seq, uint32_t gens, uint32
     const bool cut = g_fg_cut_on && cuts != g_fg_cuts_seen && new_calls != 0;
     g_fg_cuts_seen = cuts;
     g_fg_cut_blocks += cut;
-    pc.stale = (stale ? 1u : 0u) | (cut ? 2u : 0u);
+    pc.stale = (stale ? 1u : 0u) | (cut ? 2u : 0u) | (g_fg_longcut_on ? 0u : 8u);
     /* phase 2: frame seq+1's UI mask - recorded LAST in the block (mask_tail below). uimask run 3: at the block's start
      * the masks were nearly empty (0-8 grid points where run 2's captures give 100-200): the block joins the game's
      * stream right after frame seq+1's label, with no wait for the game's last draws, so its UI was still being drawn.
@@ -1972,7 +1994,7 @@ static void lsfg_guard_record(VkCommandBuffer cmd, uint64_t seq, uint32_t gens, 
     const uint64_t cuts = g_mv_cuts;
     const bool cut = g_fg_cut_on && cuts != g_fg_cuts_seen && new_calls != 0;
     g_fg_cuts_seen = cuts;
-    pc.stale = (stale ? 1u : 0u) | (cut ? 2u : 0u);
+    pc.stale = (stale ? 1u : 0u) | (cut ? 2u : 0u) | (g_fg_longcut_on ? 0u : 8u);
     if (es_early(seq))
     {
         pc.stale |= 4u;
